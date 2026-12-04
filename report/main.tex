@@ -53,7 +53,7 @@
 \begin{titlepage}
     \centering
     \vspace*{2cm}
-    \Huge{\textbf{深 \ 圳 \ 大 \ 学 \ 实 \ 验  \ 报 告}}\\[1.5cm]
+    \Huge{\textbf{深 \ 圳 \ 大 \ 学 \ 实 \ 验 \ 报 \ 告}}\\[1.5cm]
     
     {\Large\textbf{课程名称}\quad\underline{\makebox[8cm][c]{Python程序设计}}}\\[0.5cm]
 {\Large
@@ -92,16 +92,16 @@
 % ============================================================
 \section{Objectives}
 
-本实验的目标是\textbf{不调用 PyTorch 与 open\_clip，只用 NumPy 等基础库}，完整复现一个已经微调好的 OpenCLIP ViT-B-32 模型的前向推理，并在此基础上实现文本与图像的\textbf{双向检索}。具体目标有四条：
+本实验\textbf{不调用 PyTorch 与 open\_clip，只用 NumPy 等基础库}，完整复现一个已微调的 OpenCLIP ViT-B-32 前向推理，并实现图文\textbf{双向检索}。四条目标：
 
 \begin{itemize}
-    \item 复现 ViT 视觉塔的完整数据流：图像分块、patch 线性投影、CLS 拼接、位置编码、12 层 Transformer、CLS 池化与投影；
-    \item 复现多头自注意力与 pre-LN 残差块的全部细节，包括数值稳定的 softmax；
-    \item 复现文本塔的差异部分：字节级 BPE 输入、因果掩码、以 EOT 令牌作为句向量；
-    \item 用余弦相似度矩阵实现“以文搜图”和“以图搜文”，并用对称对比损失检验嵌入空间的质量。
+    \item 视觉塔全流程：图像分块、patch 投影、CLS 拼接、位置编码、12 层 Transformer、CLS 池化与投影；
+    \item 多头自注意力与 pre-LN 残差块，含数值稳定的 softmax；
+    \item 文本塔差异部分：字节级 BPE、因果掩码、以 EOT 令牌作句向量；
+    \item 用余弦相似度矩阵实现“以文搜图/以图搜文”，并以对称对比损失检验嵌入质量。
 \end{itemize}
 
-除“跑通”之外，本实验还要回答一个更实质的问题：一个 1.51 亿参数的视觉-语言模型，其全部数学运算能否用数组下标、矩阵乘法和基础循环拼出来；如果能，那么\textbf{错误会以什么形式出现}——是报错，还是静默地给出错误结果。第 \ref{sec:disc} 节用消融实验回答了这个问题。
+除“跑通”之外，本实验还要回答：1.51 亿参数的全部运算能否由数组下标、矩阵乘与基础循环拼出；若能，\textbf{错误会以什么形式出现}——报错，还是静默算错。第 \ref{sec:disc} 节用消融实验回答。
 
 % ============================================================
 \section{Task and Data}
@@ -109,18 +109,11 @@
 
 \subsection{任务定义}
 
-给定一个图像—文本对图库 $\{(\mathbf{I}_n, \mathbf{T}_n)\}_{n=1}^{N}$，模型需把图像与文本编码到同一 512 维单位球面，使匹配对的余弦相似度高于非匹配对。由此支持两个方向的检索：
-
-\begin{itemize}
-    \item \textbf{文$\to$图}（text-to-image）：输入任意一句描述 $q$，计算 $\mathbf{e}_q$ 与全部图像向量的相似度，按降序返回前 $K$ 张图；
-    \item \textbf{图$\to$文}（image-to-text）：输入任意一张图，返回相似度最高的 $K$ 条 caption+headline。
-\end{itemize}
-
-评价指标为 Top-1 / Top-5 命中率，即正确候选是否落在排序前 1 或前 5。报告同时给出对称 CLIP 损失，用于衡量嵌入空间中配对关系的可分性。
+给定图文对图库 $\{(\mathbf{I}_n, \mathbf{T}_n)\}_{n=1}^{N}$，模型把图像与文本编码到同一 512 维单位球面，使匹配对的余弦相似度高于非匹配对，由此支持\textbf{文$\to$图}（输入一句描述，返回相似度最高的 $K$ 张图）与\textbf{图$\to$文}（输入一张图，返回 $K$ 条 caption+headline）两个方向。评价指标为 Top-1/Top-5 命中率，另报对称 CLIP 损失以衡量配对关系的可分性。
 
 \subsection{数据规模}
 
-本项目使用的数据分为“完整数据集”与“课程演示子集”两层，规模如下表。
+数据分“完整数据集”与“课程演示子集”两层，规模见表 \ref{tab:scale}。
 
 \begin{table}[H]
 \centering
@@ -142,19 +135,20 @@
 \bottomrule
 \end{tabular}
 \caption{数据与模型规模}
+\label{tab:scale}
 \end{table}
 
-需要说明的是：\textbf{10 组演示数据不是评价集}，它们是从成功案例中挑选出来的，只能用于验证代码正确性；完整 20,000 条数据记录的用途是支撑 \texttt{-{}-full-gallery} 全库检索，本次实验未在该规模上计算精度（原因见第 \ref{sec:disc} 节局限部分）。
+需要强调：\textbf{10 组演示数据不是评价集}，它们摘自成功案例，只用于验证代码正确性；20,000 条记录的用途是支撑 \texttt{-{}-full-gallery} 全库检索，本次未在该规模上计算精度（原因见第 \ref{sec:disc} 节）。
 
 \subsection{课程发放资源与本人贡献}
 
-为避免把“发放的代码”算成“自己的工作”，这里明确区分三部分。
+为避免把发放的代码算成自己的工作，明确区分三部分。
 
-\textbf{（1）课程发放的二进制资源}：\texttt{openclip.npz}（585 MiB，含全部权重与 BPE merges）、\texttt{data.csv}、\texttt{demo\_data}（图片、\texttt{cases.json}、教师 FP32 参考 \texttt{reference.npz}）。
+\textbf{（1）二进制资源}：\texttt{openclip.npz}（585 MiB，含全部权重与 BPE merges）、\texttt{data.csv}、\texttt{demo\_data}（图片、\texttt{cases.json}、教师 FP32 参考 \texttt{reference.npz}）。
 
-\textbf{（2）已提供、本人未改动的代码}：三个文件共 281 行可执行代码——\texttt{preprocess\_image.py} 31 行（缩放裁剪与归一化）、\texttt{preprocess\_text.py} 115 行（字节级 BPE、77 长度填充）、\texttt{test.py} 135 行（全部测试流程、用例装载、排序与统计）；此外，本人改动的三个文件中，\texttt{LayerNorm}、\texttt{GELU}（\texttt{math.erf} 精确实现）、各类构造与权重加载、因果掩码的置位逻辑、\texttt{rank} 排序亦为课程提供。
+\textbf{（2）已提供、未改动的代码}：\texttt{preprocess\_image.py} 31 行、\texttt{preprocess\_text.py} 115 行、\texttt{test.py} 135 行，共 281 行；三个改动文件中，\texttt{LayerNorm}、\texttt{GELU}（\texttt{math.erf} 实现）、构造与权重加载、因果掩码置位、\texttt{rank} 排序亦为课程提供。
 
-\textbf{（3）本人实现的部分}：9 个 \texttt{TODO}、\textbf{45 处 step}（按源文件中 \texttt{[TODO-0x]} 标记逐一核对：01 三处、02 两处、03 十一处、04 八处、05 三处、06 七处、07 四处、08 一处、09 六处），即 45 行核心语句。这 45 行虽少，却承载了全部数值计算——矩阵乘、softmax、残差相加、池化与归一化，其余代码是脚手架与搬运。逐条对应关系见表 \ref{tab:todo}，其中 \texttt{TODO-01}（图像分块）是从零实现的第一个环节，也是决定后续所有特征是否正确的关键环节。
+\textbf{（3）本人实现}：9 个 \texttt{TODO}、\textbf{45 处 step}（按源文件 \texttt{[TODO-0x]} 标记逐一核对：01 三处、02 两处、03 十一处、04 八处、05 三处、06 七处、07 四处、08 一处、09 六处）。45 行虽少，但承载全部数值计算——矩阵乘、softmax、残差、池化与归一化。逐条对应见表 \ref{tab:todo}。
 
 \begin{table}[H]
 \centering
@@ -172,7 +166,7 @@ TODO-05 & \texttt{ImageEncoder.embed} & patch 线性投影、CLS 前置拼接、
 TODO-06 & \texttt{ImageEncoder.\_\_call\_\_} & 12 层前向、CLS 池化、投影到 512 维、L2 归一化 & \texttt{[B,512]} \\
 TODO-07 & \texttt{TextEncoder.\_\_call\_\_} & 因果 12 层前向、定位首个 EOT 并池化、投影 & \texttt{[B,512]} \\
 TODO-08 & \texttt{CLIP.similarity} & 图像矩阵乘转置后的文本矩阵，得到余弦分数 & \texttt{[N,M]} \\
-TODO-09 & \texttt{CLIP.contrastive\_loss} & 两个检索方向的交叉熵、平均、返回 Python 标量 & 标量 \\
+TODO-09 & \texttt{CLIP.contrastive\_loss} & 两个方向的交叉熵、平均、返回 Python 标量 & 标量 \\
 \bottomrule
 \end{tabular}
 \caption{本人实现的 9 个 TODO（共 45 处 step）}
@@ -182,126 +176,107 @@ TODO-09 & \texttt{CLIP.contrastive\_loss} & 两个检索方向的交叉熵、平
 % ============================================================
 \section{Overview}
 
-整体思路是\textbf{权重照抄、数学自写、结果对参考}：权重以原始张量名、原始形状、原始 float32 值无损保存，数学运算全部自己写，最后用教师独立算出的 FP32 特征逐元素比对，而不是“看起来能跑就算过”。双塔的数据流见图 \ref{fig:vit-arch}。
+整体思路是\textbf{权重照抄、数学自写、结果对参考}：权重按原始张量名与 float32 值无损保存，数学全部自写，最后与教师独立算出的 FP32 特征逐元素比对。数据流见图 \ref{fig:vit-arch}。
 
 \begin{enumerate}
-    \item[Spot 1]: \textbf{统一输入。}图像按最短边缩放 224、双三次插值、中心裁剪，再用 CLIP 的均值方差归一化，得到 \texttt{[B,3,224,224]}；文本经字节级 BPE 编码，前加 SOT=49406、后加 EOT=49407、补零到 77，得到 \texttt{[B,77]}。两路输入都\textbf{不带 padding 掩码}，文本塔只靠因果结构屏蔽未来位置。
-
-    \item[Spot 2]: \textbf{视觉塔。}$224\times224$ 切成 $7\times7=49$ 个 $32\times32$ patch，每个 patch 展平为 3072 维后线性投影到 768 维，前置 CLS 并加 50 个位置向量，过 12 层 pre-LN Transformer，取第 0 个令牌做 CLS 池化，再 LayerNorm、投影到 512 维、L2 归一化。
-
-    \item[Spot 3]: \textbf{文本塔。}词表 49,408、宽度 512、8 头、12 层、MLP 宽度 2048。结构同构，但注意力加三角因果掩码，池化取\textbf{第一个 EOT 位置}，最后经 \texttt{text\_projection} 投影并 L2 归一化。
-
-    \item[Spot 4]: \textbf{检索与评价。}两塔输出同处单位球面，余弦相似度即内积，得到 \texttt{[N,M]} 矩阵；行方向是“图$\to$文”，列方向是“文$\to$图”。用稳定排序取 Top-K；再按 $-\log p$ 求两个方向的交叉熵并平均，得到对称损失。
+    \item[Spot 1] \textbf{统一输入。}图像按最短边缩放 224、双三次插值、中心裁剪并做 CLIP 均值方差归一化，得 \texttt{[B,3,224,224]}；文本经字节级 BPE 前加 SOT=49406、后加 EOT=49407、补零到 77，得 \texttt{[B,77]}。两路均\textbf{不带 padding 掩码}。
+    \item[Spot 2] \textbf{视觉塔。}$224\times224$ 切成 49 个 $32\times32$ patch，展平为 3072 维后投影到 768 维，前置 CLS 并加 50 个位置向量，过 12 层 pre-LN Transformer，取第 0 个令牌，再 LayerNorm、投影 512 维、L2 归一化。
+    \item[Spot 3] \textbf{文本塔。}词表 49,408、宽度 512、8 头、12 层、MLP 2048。结构同构，但注意力带三角因果掩码，池化取\textbf{第一个 EOT}，经 \texttt{text\_projection} 投影并归一化。
+    \item[Spot 4] \textbf{检索与评价。}两塔输出同处单位球面，内积即余弦，得 \texttt{[N,M]} 矩阵：行为图$\to$文，列为文$\to$图；稳定排序取 Top-K，并按 $-\log p$ 求两方向交叉熵的平均作为对称损失。
 \end{enumerate}
 
-\begin{figure}[t]
+\begin{figure}[H]
     \centering
-    \includegraphics[width=0.92\linewidth]{figs/vit_overview.png}
-    \caption{ViT-B-32 双塔结构：图像切分为 49 个 patch 并加入 CLS，文本经 BPE 编码后加入位置嵌入；两塔各经 12 层 Transformer，分别以 CLS 与 EOT 池化为 512 维单位向量，在内积空间完成双向检索。}
+    \includegraphics[width=0.86\linewidth]{figs/vit_overview.png}
+    \caption{ViT-B-32 双塔结构：图像切为 49 个 patch 并加入 CLS，文本经 BPE 编码后加入位置嵌入；两塔各经 12 层 Transformer，分别以 CLS 与 EOT 池化为 512 维单位向量，在内积空间完成双向检索。}
     \label{fig:vit-arch}
 \end{figure}
 
 % ============================================================
 \section{Implementations}
 
-本章按数据流顺序说明关键实现。所有运算只用 \texttt{reshape / transpose / concatenate / stack / matmul / mean / sum / max / exp / sqrt}、基础切片与 Python 循环，没有调用任何深度学习框架或高层模型算子。完整的 9 个 TODO 清单见表 \ref{tab:todo}，下面只解释\textbf{为什么这样写}以及\textbf{写错会怎样}。
+所有运算只用 \texttt{reshape / transpose / concatenate / stack / matmul / mean / sum / max / exp / sqrt}、基础切片与 Python 循环。TODO 清单见表 \ref{tab:todo}，下面只说明\textbf{为什么这样写}与\textbf{写错会怎样}。
 
 \subsection{Part 1: 图像分块（TODO-01）}
 
-分块的实质是“先拆两级网格，再把 patch 排到序列维”，并且要保证 patch 内部像素保持 通道$\to$高$\to$宽 的顺序，patch 之间按行主序排列：
-
 \begin{verbatim}
-gridded = images.reshape(B, 3, 7, 32, 7, 32)   # C, grid-row, pixel-in-row, grid-col, pixel-in-col
-gridded = gridded.transpose(0, 2, 4, 1, 3, 5)  # move the two grid axes to the front
-return gridded.reshape(B, 49, 3072)            # 49 patches x (3*32*32) pixels
+gridded = images.reshape(B, 3, 7, 32, 7, 32)
+gridded = gridded.transpose(0, 2, 4, 1, 3, 5)
+return gridded.reshape(B, 49, 3072)
 \end{verbatim}
 
-一次 \texttt{reshape} 把“图像 $3\times224\times224$”拆成“$3$ 通道 $\times$ $7$ 行格 $\times$ $32$ 行内像素 $\times$ $7$ 列格 $\times$ $32$ 列内像素”，此时张量是 $[B,3,7,32,7,32]$；\texttt{transpose} 把两个“格”轴提到通道前面，变成 $[B,7,7,3,32,32]$，于是相邻的两个格轴正好是 patch 的行与列；最后一次 \texttt{reshape} 把 $(7,7)$ 合并成 49、把 $(3,32,32)$ 合并成 3072。
-
-\textbf{为什么不能一步 \texttt{reshape} 到位？}因为 \texttt{[B,3,224,224]} 在内存里是“通道优先”排列的，直接 \texttt{reshape} 成 49 段 3072 维，第 $k$ 段取的是展平后第 $3072k$ 到 $3072k+3071$ 个元素。按 $224\times224=50176$ 的通道长度计算，前 16 段都落在\textbf{同一个通道}里，每段只覆盖约 13.7 行像素，并横跨全部 7 个 patch 列——它是一个横条，而不是一个 $32\times32$ 的局部块。实测把这一步换成直接 \texttt{reshape}，图像嵌入与参考的最大偏差为 $2.99\times10^{-1}$（相对 L2 归一化后分量量级 0.04，已完全失真），图库对角 top-1 从 1.00 掉到 0.30（见表 \ref{tab:ablation}）。\textbf{程序不报错，只是安静地算错}，这是本项目最危险的一类 bug。
+分块的实质是“先拆两级网格，再把 patch 排到序列维”，并保证 patch 内像素保持 通道$\to$高$\to$宽、patch 之间按行主序。\textbf{不能一步 \texttt{reshape} 到位}：\texttt{[B,3,224,224]} 通道优先排列，直接 reshape 后每段只覆盖约 13.7 行像素、横跨 7 个 patch 列，是横条而非 $32\times32$ 局部块；实测偏差 $2.99\times10^{-1}$、对角 top-1 从 1.00 掉到 0.30，\textbf{程序不报错}。
 
 \subsection{Part 2: 多头注意力（TODO-02、TODO-03）}
 
-先做一次 \texttt{[3D,D]} 的联合投影得到 Q/K/V（权重为 \texttt{[out,in]}，需转置），再按最后一维等分三段。切头就是把宽度拆成 $(H,64)$ 并把头轴换到 token 之前：
-
 \begin{verbatim}
-qkv = x @ self.qkv_weight.T + self.qkv_bias      # [B,L,3D]
+qkv = x @ self.qkv_weight.T + self.qkv_bias
 q, k, v = qkv[:, :, :D], qkv[:, :, D:2*D], qkv[:, :, 2*D:]
-q = q.reshape(B, L, H, 64).transpose(0, 2, 1, 3) # [B,H,L,64]
-k_t = k.transpose(0, 1, 3, 2)                    # [B,H,64,L]
-scores = q @ k_t / np.sqrt(self.head_dim)        # scaled dot product, [B,H,L,L]
-scores = scores - scores.max(-1, keepdims=True)  # shift by the row max
+q = q.reshape(B, L, H, 64).transpose(0, 2, 1, 3)
+scores = q @ k.transpose(0, 1, 3, 2) / np.sqrt(self.head_dim)
+scores = scores - scores.max(-1, keepdims=True)
 prob = np.exp(scores) / np.exp(scores).sum(-1, keepdims=True)
-attended = (prob @ v).transpose(0, 2, 1, 3).reshape(B, L, D)
-return attended @ self.out_weight.T + self.out_bias
+merged = (prob @ v).transpose(0, 2, 1, 3).reshape(B, L, D)
+return merged @ self.out_weight.T + self.out_bias
 \end{verbatim}
 
-关于“减最大值”，本实验做了一次专门的实测，结论与直觉不同，见第 \ref{sec:disc} 节：在本模型的实际打分范围内（实测最大 11.61），去掉平移对结果\textbf{没有任何影响}；它的作用是在极端输入下防止 \texttt{exp} 溢出，属于\textbf{防御性写法}，而不是本实验能跑通的原因。把这一点写成“不减就会 \texttt{nan}”是错误的归因。
-
-因果掩码由发放代码完成：对位置 $i$ 的查询，把第 $i+1$ 列及之后的打分置为 $-1\times10^{9}$，平移后指数为 0，权重严格为 0。
+按最后一维等分三段得 Q/K/V；切头即把宽度拆成 $(H,64)$ 并把头轴换到 token 前；权重为 \texttt{[out,in]}，故需 \texttt{.T}。关于“减最大值”：实测图像塔打分最大 11.61、文本塔 14.39，离 float32 的 \texttt{exp} 阈值 88.72 尚远，去掉平移对结果\textbf{无影响}，它属防御性写法（消融见表 \ref{tab:ablation}，讨论见 \S\ref{sec:disc}）。因果掩码由发放代码完成：把第 $i+1$ 列起的打分置 $-1\times10^{9}$，平移后权重严格为 0。
 
 \subsection{Part 3: 残差块（TODO-04）}
-
-采用 pre-LN：先归一化再进子层，残差与\textbf{未归一化}的原输入相加。
 
 \begin{verbatim}
 x = x + self.attention(self.norm1(x), causal=causal)
 x = x + (self.gelu(self.norm2(x) @ fc1.T + b1) @ fc2.T + b2)
 \end{verbatim}
 
-若把残差写成“归一化后的值 + 子层输出”，函数形式就被彻底改掉：实测图像嵌入偏差达 $4.52\times10^{-1}$，对角 top-1 只剩 0.10。这是 pre-LN 与 post-LN 必须分清的边界。
+pre-LN 的要点是：先归一化再进子层，残差与\textbf{未归一化}的原输入相加。若写成“归一化后的值 + 子层输出”，函数形式被改掉，实测偏差 $4.52\times10^{-1}$、对角 top-1 只剩 0.10。
 
 \subsection{Part 4: 视觉塔整体（TODO-05、TODO-06）}
 
-patch 投影等价于无 bias 的卷积，写成矩阵乘即可：
-
 \begin{verbatim}
-x = np.concatenate([cls, patches @ self.patch_weight.T], axis=1) + self.position
+patches = patches @ self.patch_weight.T
+x = np.concatenate([cls, patches], axis=1) + self.position
 x = self.pre_norm(x)
-for block in self.blocks:            # 12 layers, no causal mask for images
-    x = block(x, causal=False)
-x = self.post_norm(x[:, 0]) @ self.projection   # CLS pooling, proj is [in,out]
+for block in self.blocks: x = block(x, causal=False)
+x = self.post_norm(x[:, 0]) @ self.projection
 return x / np.sqrt((x * x).sum(-1, keepdims=True))
 \end{verbatim}
 
-注意 \texttt{visual.proj} 与 \texttt{text\_projection} 的布局是 \texttt{[in,out]}，与前面所有线性层的 \texttt{[out,in]} 相反。L2 归一化让所有向量落在单位球面：实测去掉这一步后，图像向量的模长在 11.21 到 11.83 之间浮动，余弦语义消失，点积被放大到 $10^{2}$ 量级（表 \ref{tab:ablation}）。
+patch 投影等价于无 bias 的卷积，写成矩阵乘即可。注意 \texttt{visual.proj} 与 \texttt{text\_projection} 是 \texttt{[in,out]}，与其余线性层相反。去掉末尾 L2 归一化后，图像向量模长在 11.21--11.83 浮动，余弦语义消失（表 \ref{tab:ablation}）。
 
 \subsection{Part 5: 文本塔与 EOT 池化（TODO-07）}
 
-与视觉塔共用同一个 \texttt{TransformerBlock}，差别只有宽度 512、8 头、注意力带因果掩码，以及池化位置：
-
 \begin{verbatim}
-for block in self.blocks:
-    x = block(x, causal=True)
+for block in self.blocks: x = block(x, causal=True)
 x = self.post_norm(x)
-pos = [int(np.argmax(row == 49407)) for row in tokens]        # first EOT per row
+pos = [int(np.argmax(row == 49407)) for row in tokens]
 pooled = np.stack([x[i, pos[i]] for i in range(x.shape[0])])
-output = pooled @ self.projection                             # [B,512]
+output = pooled @ self.projection
+return output / np.sqrt((output * output).sum(-1, keepdims=True))
 \end{verbatim}
 
-\textbf{为什么没有 padding 掩码也不会错？}文本是“左对齐 + 右侧补 0”，而因果掩码保证位置 $i$ 只能看到 $0..i$。EOT 一定排在所有真实 token 之后、所有 PAD 之前，因此计算 EOT 位置的表示时，后面的 PAD 本来就被屏蔽在视野之外。这条推理有两个前提：序列必须\textbf{左对齐}，池化必须取\textbf{第一个} EOT。任一前提被破坏，同一份权重立刻失效——见第 \ref{sec:disc} 节局限部分。
+与视觉塔共用 \texttt{TransformerBlock}，差别只有宽度 512、8 头、因果掩码与池化位置。\textbf{为何没有 padding 掩码也不会错}：文本左对齐、右侧补 0，因果掩码使位置 $i$ 只见 $0..i$，而 EOT 排在所有真实 token 之后、PAD 之前，计算 EOT 表示时 PAD 本就在视野之外。前提是\textbf{左对齐}且取\textbf{第一个} EOT，任一被破坏同一份权重立即失效。
 
 \subsection{Part 6: 相似度与对称损失（TODO-08、TODO-09）}
 
-相似度矩阵是一次矩阵乘：图像矩阵 $N\times512$ 乘转置后的文本矩阵 $512\times M$，得 $[N,M]$。损失对两个方向各算一次行方向交叉熵：
-
 \begin{verbatim}
-logits = self.similarity(images, texts) * np.exp(self.weights['logit_scale'])
+scale = np.exp(self.weights['logit_scale'])
+logits = self.similarity(images, texts) * scale
+losses = []
 for direction in (logits, logits.T):
     shifted = direction - direction.max(axis=1, keepdims=True)
     totals = np.exp(shifted).sum(axis=1)
-    row_losses = [math.log(float(totals[i])) - float(shifted[i, i]) for i in range(B)]
-    losses.append(sum(row_losses) / len(row_losses))
+    row = [math.log(float(totals[i])) - float(shifted[i, i])
+           for i in range(B)]
+    losses.append(sum(row) / len(row))
 return float((losses[0] + losses[1]) / 2.0)
 \end{verbatim}
 
-这里用标准库 \texttt{math.log} 处理标量并返回 Python 浮点，避免把 0 维数组继续往下传。平移在这条路径上\textbf{确实必不可少}：\texttt{logit\_scale} 实测为 100.0，余弦值最大 0.8119，logits 上界 81.19，已经很接近 float32 的 \texttt{exp} 溢出阈值 88.72；一旦出现完美匹配（余弦 1.0），\texttt{exp(100)} 直接得到 \texttt{inf}，损失变成 \texttt{inf}。
+相似度矩阵是一次矩阵乘：$N\times512$ 乘 $512\times M$ 得 $[N,M]$。用标准库 \texttt{math.log} 处理标量并返回 Python 浮点，避免把 0 维数组继续下传。这里的平移\textbf{确实必要}：\texttt{logit\_scale} 实测 100.0，余弦最大 0.8119，logits 上界 81.19 已接近 88.72，一旦余弦取 1.0，\texttt{exp(100)} 即为 \texttt{inf}。
 
 % ============================================================
 \section{Reproduction}
 \label{sec:repro}
-
-本节给出完整的环境、依赖、目录与命令，便于第三方从零复现全部数字。
 
 \subsection{运行环境与依赖}
 
@@ -316,11 +291,11 @@ return float((losses[0] + losses[1]) / 2.0)
 操作系统 & Windows 11 专业版（build 22621） & 仅影响耗时，不影响数值 \\
 CPU & Intel Core i5-12400F，6 核 12 线程 & 纯 CPU 推理，无 GPU \\
 内存 & 15.8 GB & 加载 585 MiB 权重足够 \\
-虚拟环境 & conda 环境 \texttt{clip\_lab}（Anaconda 位于 \texttt{D:\textbackslash Anaconda}） & 与 base 隔离，避免污染其他项目 \\
+虚拟环境 & conda 环境 \texttt{clip\_lab}（Anaconda 位于 \texttt{D:\textbackslash Anaconda}） & 与 base 隔离 \\
 Python & 3.13.18 & 由 \texttt{conda create python=3.13} 解析得到 \\
 NumPy & 2.5.5 & 唯一的数值计算依赖 \\
-Pillow & \textbf{13.0.0}（必须锁死此版本） & 仅用于图像 I/O 与缩放，版本敏感见 \S5.5 \\
-matplotlib & 3.11.2 & 仅用于生成报告插图，推理不需要 \\
+Pillow & \textbf{13.0.0}（必须锁死此版本） & 仅用于图像 I/O 与缩放，见 \S\ref{sec:pillow} \\
+matplotlib & 3.11.2 & 仅用于生成插图，推理不需要 \\
 BLAS 线程 & 4（\texttt{OPENBLAS\_NUM\_THREADS}） & \texttt{test.py} 首行已设定 \\
 \bottomrule
 \end{tabular}
@@ -329,72 +304,55 @@ BLAS 线程 & 4（\texttt{OPENBLAS\_NUM\_THREADS}） & \texttt{test.py} 首行�
 
 \subsection{安装与目录}
 
-依赖只有两个（绘图库可选），但 \textbf{Pillow 必须锁定 13.0.0}，原因见 \S5.5：
-
+依赖只有两个（绘图库可选）：\\[2pt]
 \begin{verbatim}
 conda create -n clip_lab python=3.13 -y
 conda activate clip_lab
 python -m pip install numpy pillow==13.0.0
-python -m pip install matplotlib        # optional, only for figures
 \end{verbatim}
 
-验证环境是否正确，两条命令都要看：
-
-\begin{verbatim}
-python -c "import numpy, PIL; print(numpy.__version__, PIL.__version__)"
-python test.py --check
-\end{verbatim}
-
-第一条应输出 \texttt{2.5.5 13.0.0}；第二条应以 \texttt{PASS: image/text embeddings agree} 开头、以 \texttt{Passed 10/10} 结尾。
-
-项目必须保持如下布局（\texttt{openclip.npz} 与 \texttt{demo\_data} 的相对位置由代码写死，移动会导致加载失败）：
+验证时两条命令都要看：\texttt{python -c "import numpy, PIL; print(numpy.\_\_version\_\_, PIL.\_\_version\_\_)"} 应输出 \texttt{2.5.5 13.0.0}；\texttt{python test.py -{}-check} 应以 \texttt{PASS: image/text embeddings agree} 开头、\texttt{Passed 10/10} 结尾。项目布局如下（\texttt{openclip.npz} 与 \texttt{demo\_data} 的相对位置由代码写死，移动会加载失败）：
 
 \begin{verbatim}
 Python_Final_Project/
-|-- openclip.npz            585 MiB, 302 tensors, all weights + BPE merges
-|-- data.csv                20,000 records (full dataset metadata)
-|-- preprocess_image.py     provided, unchanged
-|-- preprocess_text.py      provided, unchanged
-|-- image_encoder.py        TODO-01 .. TODO-06 (mine)
-|-- text_encoder.py         TODO-07 (mine)
-|-- clip.py                 TODO-08 .. TODO-09 (mine)
-|-- test.py                 provided entry point, unchanged
-`-- demo_data/
-    |-- cases.json          10 gallery pairs + 10 cases
-    |-- reference.npz       teacher FP32 reference
-    |-- rebuild.py          restores the demo data
-    |-- data.csv            the 10 source records
-    `-- images/             10 jpg files
+|-- openclip.npz          585 MiB, 302 tensors, weights + BPE merges
+|-- data.csv              20,000 records
+|-- preprocess_image.py   provided, unchanged
+|-- preprocess_text.py    provided, unchanged
+|-- image_encoder.py      TODO-01 .. TODO-06 (mine)
+|-- text_encoder.py       TODO-07 (mine)
+|-- clip.py               TODO-08 .. TODO-09 (mine)
+|-- test.py               provided entry point, unchanged
+`-- demo_data/           cases.json, reference.npz, rebuild.py
 \end{verbatim}
 
 \subsection{课程资源放回说明}
 
-若 \texttt{demo\_data} 下的图片、\texttt{cases.json}、\texttt{reference.npz} 缺失，\textbf{不要}用自己未完成的编码器重新生成，否则参考值会被污染。正确做法是保留 \texttt{demo\_data/data.csv} 与 \texttt{demo\_data/rebuild.py}，然后：
-
+若 \texttt{demo\_data} 下的图片、\texttt{cases.json}、\texttt{reference.npz} 缺失，\textbf{不要}用自己未完成的编码器重新生成，否则参考值被污染；保留 \texttt{demo\_data/data.csv} 与 \texttt{rebuild.py} 后执行：\\[2pt]
 \begin{verbatim}
 python demo_data/rebuild.py
 \end{verbatim}
 
-该脚本按 CSV 重新下载并校正图片（校验 SHA-256），并从教师运行目录恢复 \texttt{cases.json} 与独立的 FP32 参考。若本地已有完整数据集，可指定 \texttt{-{}-source-root} 指向它。要用 20,000 候选做全库检索，需先恢复 \texttt{datasets/sources.csv} 与 \texttt{openclip\_teacher/runs/current/gallery.npz}，再运行 \texttt{python test.py --full-gallery}。
+该脚本按 CSV 重新下载并校验 SHA-256，从教师运行目录恢复用例与独立 FP32 参考；本地已有完整数据集时可用 \texttt{-{}-source-root} 指向它。要用 20,000 候选做全库检索，需先恢复 \texttt{datasets/sources.csv} 与 \texttt{openclip\_teacher/runs/current/gallery.npz}，再运行 \texttt{python test.py -{}-full-gallery}。
 
 \subsection{运行命令}
 
-本项目的统一入口是 \texttt{test.py}（对应题目说明中的 run.py）。以下命令先 \texttt{conda activate clip\_lab} 激活环境，再在项目根目录执行：
+统一入口是 \texttt{test.py}（对应题目说明中的 run.py），先 \texttt{conda activate clip\_lab}，再在项目根目录执行：
 
 \begin{verbatim}
-python test.py --check                                    # reference + 10-case check
+python test.py --check
 python test.py --text "a museum exhibition of old paintings"
 python test.py --image demo_data/images/n24_0001e992-....jpg
-python test.py --interactive                              # type text or image path, q to quit
+python test.py --interactive
 python test.py --text "a basketball player" --output results
 \end{verbatim}
 
-未完成全部 TODO 时，程序会直接指出第一个缺失的 step 并退出（退出码 2），而不是给出错误结果，这一点由 \texttt{test.py} 的异常处理保证。
+未完成全部 TODO 时，程序直接指出第一个缺失的 step 并以退出码 2 结束，不会给出错误结果。
 
 \subsection{一个真实的复现陷阱：Pillow 版本}
 \label{sec:pillow}
 
-本实验最初直接在 conda base 环境（Python 3.13.9 / NumPy 2.3.5 / Pillow 12.0.0）中运行，\texttt{--check} 直接失败，且失败方式很隐蔽：
+最初在 conda base（Python 3.13.9 / NumPy 2.3.5 / Pillow 12.0.0）中运行，代码一行未改，\texttt{-{}-check} 即失败：
 
 \begin{verbatim}
 Mismatched elements: 4663 / 5120 (91.1%)
@@ -402,96 +360,66 @@ Max absolute difference among violations: 0.0058826
 Not equal to tolerance rtol=0.0005, atol=5e-05
 \end{verbatim}
 
-代码一行没改，为什么换个环境就错？按“先分段、再定位”的顺序排查了三步：
+按“先分段、再定位”查三步：\textbf{① 排除 NumPy 与 BLAS}——同一份 \texttt{[1,3,224,224]} 输入张量在两个解释器（2.5.5+OpenBLAS 与 2.3.5+MKL）下输出最大差 $4.6\times10^{-8}$；\textbf{② 对比预处理}——同一张 $512\times268$ 原图缩放到 $427\times224$ 后，Pillow 13.0.0 与 12.0.0 的像素总和为 33,344,640 与 33,344,782，个别像素差 1--2 个灰阶；\textbf{③ 看传导}——该差异被 \texttt{(x/255-mean)/std} 放大（标准差约 0.26），过 12 层后嵌入差 $4.2\times10^{-3}$，正是报错的量级。
 
-\begin{enumerate}
-    \item \textbf{先排除 NumPy 与 BLAS。}把同一份预处理好的输入张量（\texttt{[1,3,224,224]}，float32）保存为 \texttt{.npy}，分别在 NumPy 2.5.5 + OpenBLAS 与 NumPy 2.3.5 + MKL 两个解释器里跑同一个编码器，输出最大差 \textbf{4.6$\times10^{-8}$}。可以确认数值库不是原因。
-    \item \textbf{再对比预处理。}同一张 512$\times$268 的原图，Pillow 13.0.0 与 Pillow 12.0.0 缩放到 427$\times$224 后，像素总和分别为 33,344,640 与 33,344,782——双三次插值在版本之间发生了改动，个别像素相差 1--2 个灰阶。
-    \item \textbf{最后看传导。}这点像素差经 \texttt{(x/255-mean)/std} 放大（标准差约 0.26，相当于把 1 个灰阶放大到 0.015），再过 12 层 Transformer，最终嵌入差 \textbf{4.2$\times10^{-3}$}，正好是 \texttt{--check} 所报 5.9$\times10^{-3}$ 的量级。
-\end{enumerate}
-
-结论：\textbf{这不是实现的错，而是 Pillow 版本决定的预处理差异}。修复办法有两个：把 Pillow 固定到 13.0.0（本报告采用的做法），或者按参考特征生成时所用的 Pillow 版本重建 \texttt{reference.npz}。前者更省事，后者更根本。
-
-这条经验值得写进报告，因为它说明：\texttt{assert\_allclose} 失败时，\textbf{“我的公式错了”只是众多可能之一}，预处理、库版本、甚至图像解码器都可能造成同量级的偏差；而这类问题不会以“版本不兼容”的报错形式出现，只会安静地表现为数值不达标。
+结论：\textbf{不是实现的错，是 Pillow 版本决定的预处理差异}。把 Pillow 固定到 13.0.0（本报告做法）或按生成参考时的版本重建 \texttt{reference.npz} 均可修复。这也说明 \texttt{assert\_allclose} 失败时，“公式写错”只是众多可能之一，且这类问题不会以报错形式出现，只会安静地表现为数值不达标。
 
 % ============================================================
 \section{Results}
 
 \subsection{与 FP32 参考的一致性}
 
-\texttt{python test.py --check} 的终端输出（为其原文，仅省略路径前缀）：
+\texttt{python test.py -{}-check} 的终端输出（原文，仅省略路径前缀）：
 
 \begin{verbatim}
 PASS: image/text embeddings agree with teacher FP32 reference
 PASS: symmetric CLIP loss = 1.2922595728106223e-05
 T2I-01 PASS For Naomi Watts, Art Is Like a Tattoo. She Explains How.
 T2I-02 PASS Celebrating America, Scoop by Frosty Scoop
-T2I-03 PASS Was Mary Todd Lincoln Driven 'Mad' by a Vitamin Deficiency?
-T2I-04 PASS Millennial Moms-to-Be Don't Hide the Bump
-T2I-05 PASS Using the Airbnb Model to Protect the Environment
-I2T-01 PASS The Athletic Lays Off 8 Percent of Staff
-I2T-02 PASS Weekend Auto Calendar: Pebble, Pebble Everywhere
-I2T-03 PASS In Chengdu, Finding Peace in Parks and Heat in Cuisine
-I2T-04 PASS Met Museum Plans Michelangelo Exhibition
-I2T-05 PASS Preserving the Past for Museum Visitors of the Future
-Passed 10/10 curated examples; 10 candidates; this is not dataset accuracy.
+T2I-03 PASS Was Mary Todd Lincoln Driven 'Mad'...
+...（T2I-04、T2I-05 与 I2T-01..05 同为 PASS，共 10 条，标题见下表）
+Passed 10/10 curated examples; 10 candidates;
+this is not dataset accuracy.
 \end{verbatim}
 
-逐元素误差如下：
-
-\begin{table}[H]
-\centering
-\small
-\begin{tabular}{@{}lll@{}}
-\toprule
-对象 & 校验方式 & 结果 \\
-\midrule
-BPE 分词 & \texttt{assert\_array\_equal} 与参考 token 逐位相同 & 完全一致 \\
-图像嵌入 & 最大绝对误差（容差 $5\times10^{-4}$） & $4.31\times10^{-7}$ \\
-文本嵌入 & 最大绝对误差（容差 $5\times10^{-4}$） & $2.55\times10^{-7}$ \\
-分量范围 & L2 归一化后逐元素取值 & $[-0.19,\ 0.22]$ \\
-\bottomrule
-\end{tabular}
-\caption{数值一致性}
-\end{table}
-
-误差量级等于 float32 相对精度 $2^{-23}\approx1.2\times10^{-7}$ 乘以累加路径长度，说明实现与参考\textbf{只差在浮点累加顺序}，没有结构性偏差。
+BPE 分词与参考 token 逐位相同；图像嵌入最大绝对误差 $4.31\times10^{-7}$、文本 $2.55\times10^{-7}$（容差 $5\times10^{-4}$），归一化后分量落在 $[-0.19,0.22]$。误差量级等于 float32 相对精度 $2^{-23}\approx1.2\times10^{-7}$ 乘以累加路径长度，说明实现与参考\textbf{只差浮点累加顺序}。耗时：加载 0.46 s，图像 0.905 s/张、文本 0.479 s/条，\texttt{-{}-check} 全流程 15.5 s（4 线程 BLAS）；视觉塔单图约为文本塔两倍，与宽度 768/512、MLP 3072/2048 的比例吻合。
 
 \subsection{双向检索}
 
-按第 \ref{sec:data} 节所述的 10 组演示图文对，十张图片与十条文本构成 $10\times10$ 相似度矩阵（图 \ref{fig:sim}）：对角线均值 \textbf{0.7822}，非对角线均值 \textbf{0.5475}，对角最小值 0.7432、最大值 0.8119，两类分布无任何重叠。两个方向的 Top-1 与 Top-5 命中率均为 \textbf{10/10}。
+十张图与十条文本构成 $10\times10$ 相似度矩阵（图 \ref{fig:sim}）：对角线均值 \textbf{0.7822}，非对角 \textbf{0.5475}，对角区间 0.7432--0.8119，两类分布无重叠；两个方向 Top-1/Top-5 均为 \textbf{10/10}。
 
 \begin{figure}[H]
     \centering
-    \includegraphics[width=0.68\linewidth]{figs/fig_sim.png}
-    \caption{实测余弦相似度矩阵。黑框为配对样本（对角线），其值稳定高于同一行/列的其余候选；全矩阵最大的非对角项为 0.6789（第 10 行第 9 列），仍低于该行的对角值 0.7751。}
+    \includegraphics[width=0.64\linewidth]{figs/fig_sim.png}
+    \caption{实测余弦相似度矩阵。黑框为配对样本（对角线），其值稳定高于同行/列其余候选；全矩阵最大非对角项 0.6789（第 10 行第 9 列），仍低于该行对角值 0.7751。}
     \label{fig:sim}
 \end{figure}
 
 \begin{table}[H]
 \centering
-\footnotesize
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{@{}ll p{6.2cm} cccc@{}}
+\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}llccccc@{}}
 \toprule
-编号 & 方向 & 目标标题 & 正确项 & 第二名 & 间隔 & 结果 \\
+编号 & 方向 & 目标标题（节选） & 正确项 & 第二名 & 间隔 & 结果 \\
 \midrule
-T2I-01 & 文$\to$图 & For Naomi Watts, Art Is Like a Tattoo. She Explains How. & 0.7769 & 0.6603 & 0.1166 & 命中 \\
-T2I-02 & 文$\to$图 & Celebrating America, Scoop by Frosty Scoop & 0.7938 & 0.6070 & 0.1868 & 命中 \\
-T2I-03 & 文$\to$图 & Was Mary Todd Lincoln Driven `Mad' by a Vitamin Deficiency? & 0.7799 & 0.5833 & 0.1966 & 命中 \\
-T2I-04 & 文$\to$图 & Millennial Moms-to-Be Don't Hide the Bump & 0.7432 & 0.6370 & 0.1062 & 命中 \\
-T2I-05 & 文$\to$图 & Using the Airbnb Model to Protect the Environment & 0.7797 & 0.5764 & 0.2033 & 命中 \\
+T2I-01 & 文$\to$图 & For Naomi Watts, Art Is Like a Tattoo & 0.7769 & 0.6603 & 0.1166 & 命中 \\
+T2I-02 & 文$\to$图 & Scoop by Frosty Scoop & 0.7938 & 0.6070 & 0.1868 & 命中 \\
+T2I-03 & 文$\to$图 & Was Mary Todd Lincoln Driven `Mad' & 0.7799 & 0.5833 & 0.1966 & 命中 \\
+T2I-04 & 文$\to$图 & Millennial Moms-to-Be & 0.7432 & 0.6370 & \textbf{0.1062} & 命中 \\
+T2I-05 & 文$\to$图 & Airbnb Model to Protect the Environment & 0.7797 & 0.5764 & 0.2033 & 命中 \\
 I2T-01 & 图$\to$文 & The Athletic Lays Off 8 Percent of Staff & 0.7936 & 0.5552 & 0.2384 & 命中 \\
-I2T-02 & 图$\to$文 & Weekend Auto Calendar: Pebble, Pebble Everywhere & 0.7899 & 0.6070 & 0.1829 & 命中 \\
-I2T-03 & 图$\to$文 & In Chengdu, Finding Peace in Parks and Heat in Cuisine & 0.8119 & 0.5867 & 0.2252 & 命中 \\
+I2T-02 & 图$\to$文 & Weekend Auto Calendar & 0.7899 & 0.6070 & 0.1829 & 命中 \\
+I2T-03 & 图$\to$文 & Finding Peace in Parks and Heat & 0.8119 & 0.5867 & 0.2252 & 命中 \\
 I2T-04 & 图$\to$文 & Met Museum Plans Michelangelo Exhibition & 0.7778 & 0.6239 & 0.1539 & 命中 \\
-I2T-05 & 图$\to$文 & Preserving the Past for Museum Visitors of the Future & 0.7751 & 0.6789 & 0.0962 & 命中 \\
+I2T-05 & 图$\to$文 & Preserving the Past for Museum Visitors & 0.7751 & 0.6789 & 0.0962 & 命中 \\
 \bottomrule
 \end{tabular}
-\caption{十个案例的双向检索结果（相似度为余弦值，间隔为第一名与第二名之差）}
+\caption{十个案例的双向检索结果（余弦值；间隔为第一名与第二名之差）}
+\label{tab:cases}
 \end{table}
 
-图 \ref{fig:cases} 给出“文$\to$图”五个用例的检索画面：上方为模型返回的图像，下方为对应查询文本。五张返回图均与查询语义一致。其中 T2I-04 的间隔最小（0.1062），第二名是 T2I-01 的室内人物照（0.6370），与“孕妇装店铺内景、有人物”的查询同属一个视觉场景，构成真实干扰，是本批数据中最难的一例。
+图 \ref{fig:cases} 为“文$\to$图”五个用例的检索画面。五张返回图均与查询语义一致；其中 T2I-04 间隔最小（0.1062），第二名是 T2I-01 的室内人物照（0.6370），与“孕妇装店铺内景、有人物”同属一个场景，构成真实干扰。
 
 \begin{figure}[H]
     \centering
@@ -502,28 +430,26 @@ I2T-05 & 图$\to$文 & Preserving the Past for Museum Visitors of the Future & 0
 
 \subsection{对比损失}
 
-十对配对样本的对称损失为 \textbf{1.29$\times10^{-5}$}，接近数值零；把文本向量的顺序按 \texttt{np.random.default\_rng(0).permutation(10)} 打乱、破坏配对关系后升至 \textbf{16.81}（该排列固定，可逐位复现），相差六个数量级。说明嵌入空间对“谁配谁”高度敏感，模型学到的是细粒度对应，而不是把所有图文压到球面同一侧。
+十对配对样本的对称损失为 \textbf{1.29$\times10^{-5}$}，接近数值零；按 \texttt{np.random.default\_rng(0).permutation(10)} 打乱文本顺序后升至 \textbf{16.81}（排列固定，可逐位复现），相差六个数量级。说明嵌入空间对“谁配谁”高度敏感，学到的是细粒度对应。
 
 \subsection{命令行实测}
 
-按第 \ref{sec:repro} 节命令直接运行，终端输出如下（路径为原样）：
-
 \begin{verbatim}
 > python test.py --text "a museum exhibition of old paintings"
-D:\python项目\Python_Final_Project\demo_data\images\n24_03abf0c4-9202-55fc-abf2-2e2f3427b322.jpg
+D:\...\demo_data\images\n24_03abf0c4-....jpg
 
-> python test.py --image demo_data\images\n24_0001e992-dc11-5150-88f8-950f63d314c1.jpg
-caption: At Island Pops, soursop and rum raisin ice creams are served beneath
-a sorbet of sorrel, the flowers steeped with cinnamon and cloves — a memory
-of a Caribbean Christmas.
+> python test.py --image demo_data\images\n24_0001e992-....jpg
+caption: At Island Pops, soursop and rum raisin ice creams are
+served beneath a sorbet of sorrel, the flowers steeped with
+cinnamon and cloves — a memory of a Caribbean Christmas.
 headline: Celebrating America, Scoop by Frosty Scoop
 \end{verbatim}
 
-域内查询表现正常。域外与跨语言查询则明显失效：\texttt{a person running a marathon}、\texttt{a basketball player} 的最高分仅约 0.55，排序接近随机；中文查询“一辆自行车”最高分 0.6594，且首位是 \emph{Weekend Auto Calendar}（汽车日历），属于“沾边但不正确”。原因见第 \ref{sec:disc} 节。
+域内查询正常；域外与跨语言查询明显失效：\texttt{a person running a marathon}、\texttt{a basketball player} 最高分仅约 0.55，排序接近随机；中文“一辆自行车”最高分 0.6594，首位是 \emph{Weekend Auto Calendar}（汽车日历），沾边但不正确，原因见第 \ref{sec:disc} 节。
 
 \subsection{消融实验}
 
-为定位“哪一行写错会造成多大后果”，把四个单行改动分别注入正确实现，比较图像嵌入与参考的偏差（图 \ref{fig:ablation}、表 \ref{tab:ablation}）：
+把四个单行改动注入正确实现，比较图像嵌入与参考的偏差（图 \ref{fig:ablation}、表 \ref{tab:ablation}）：
 
 \begin{table}[H]
 \centering
@@ -546,32 +472,12 @@ D & 去掉最后的 L2 归一化 & $2.02\times10^{0}$ & 1.00 \\
 
 \begin{figure}[H]
     \centering
-    \includegraphics[width=0.86\linewidth]{figs/fig_ablation.png}
-    \caption{单行错误对图像嵌入的影响（对数坐标）。蓝色为与参考同量级，红色为已经失真；横轴右侧标注了对角 top-1 命中率。}
+    \includegraphics[width=0.80\linewidth]{figs/fig_ablation.png}
+    \caption{四类单行错误对图像嵌入的影响（对数坐标）。蓝色为与参考同量级（$10^{-7}$），红色为已失真；条形右侧标注最大绝对偏差与对角 top-1 命中率。}
     \label{fig:ablation}
 \end{figure}
 
-结果有两点值得注意。其一，\textbf{变体 A 与正确实现完全等价}（偏差同量级 $10^{-7}$），说明“减最大值”在本模型的实际打分范围内不改变任何结果；其二，变体 D 虽然偏差高达 $2.02$，但由于图库内所有向量被同比例放大，\textbf{对角 top-1 仍是 1.00}——即“指标看起来没问题”并不代表实现正确。这正好解释了为什么本实验坚持与参考逐元素比对，而不是只看检索命中率。
-
-\subsection{运行耗时}
-
-\begin{table}[H]
-\centering
-\small
-\begin{tabular}{@{}lll@{}}
-\toprule
-阶段 & 耗时 & 说明 \\
-\midrule
-模型加载 & 0.46 s & 读 585 MiB npz 并拆分 302 个张量 \\
-图像前向 & 0.905 s/张 & 12 层、宽度 768、50 token \\
-文本前向 & 0.479 s/条 & 12 层、宽度 512、77 token \\
-\texttt{-{}-check} 全流程 & 15.5 s & 加载 + 10 图 + 10 文编码 + 两次断言 + 10 个用例排序 \\
-\bottomrule
-\end{tabular}
-\caption{CPU 上的推理耗时（conda 环境 \texttt{clip\_lab}，4 线程 BLAS）。前两行为 10 张/10 条连续前向的总耗时除以样本数，\texttt{-{}-check} 一行为一次完整运行的实际墙钟时间}
-\end{table}
-
-视觉塔单图耗时约为文本塔的两倍，与其宽度 768 对 512、以及 MLP 宽度 3072 对 2048 的比例基本吻合，说明时间主要花在矩阵乘上，而不是 Python 层的循环开销。
+两点值得注意：\textbf{变体 A 与正确实现完全等价}（同为 $10^{-7}$ 量级），说明“减最大值”在本模型打分范围内不改变结果；\textbf{变体 D 偏差达 2.02，对角 top-1 仍是 1.00}，因为图库内所有向量被同比例放大——指标看起来正常，实现已经错了。这正是本实验坚持逐元素比对而非只看命中率的原因。
 
 % ============================================================
 \section{Discussion}
@@ -579,50 +485,39 @@ D & 去掉最后的 L2 归一化 & $2.02\times10^{0}$ & 1.00 \\
 
 \subsection{两处必须纠正的归因}
 
-\textbf{（1）关于 \texttt{transpose} 报错。}调试中若对 4 维数组写成 \texttt{np.transpose(x, (0, 2))}，报错为
-\texttt{ValueError: axes don't match array}。这个错误的成因是\textbf{轴的数量不匹配}（4 维数组给了 2 个轴），\textbf{不是“负数轴不被接受”}。实测 \texttt{np.transpose(x, (0, -1, 2, 1))} 对 4 维数组完全合法，返回形状 $(2,5,4,3)$；负轴只是从末尾倒数的写法，只要轴数正确就能用。把报错归因于负轴，会导致后续调试方向完全错误——真正该检查的是“我传了几个轴、张量现在是几维”。
+\textbf{（1）\texttt{transpose} 报错。}对 4 维数组写成 \texttt{np.transpose(x, (0, 2))} 会报 \texttt{ValueError: axes don't match array}，成因是\textbf{轴的数量不匹配}（4 维给了 2 个轴），\textbf{不是“负轴不被接受”}：\texttt{np.transpose(x, (0, -1, 2, 1))} 完全合法。按“负轴”归因会把调试方向带偏，真正该查的是“传了几个轴、张量现在几维”。本实验的 \texttt{patchify} 一次传入 6 个轴且不用负轴，正是为了让轴序可逐个核对。
 
-本实验的 \texttt{patchify} 用的是 6 维 \texttt{transpose}，一次传入 6 个轴，且刻意不使用负轴，就是为了让轴序在纸面上可以逐个核对。
-
-\textbf{（2）关于 softmax 平移。}本报告最初写成“不减最大值会溢出成 \texttt{nan}”，这是\textbf{错误归因}，消融实验已经否定它：实测 12 层图像注意力的原始打分最大仅 11.61，文本塔最大 14.39，离 float32 的 \texttt{exp} 溢出阈值 88.72 还差很远；去掉平移后嵌入完全不变（偏差仍在 $10^{-7}$ 量级）。正确的表述是：平移在本模型的数值范围内\textbf{不影响结果}，它是为了在极端输入（例如微调后打分变大、或换用更大的 \texttt{logit\_scale}）下仍不溢出而保留的防御措施。真正\textbf{需要}平移的是对比损失：logits 上界 81.19 已逼近阈值，余弦取到 1.0 时 \texttt{exp(100)} 直接为 \texttt{inf}，20,000 候选时行和同样溢出为 \texttt{inf}。
+\textbf{（2）softmax 平移。}本报告最初写成“不减最大值会溢出成 \texttt{nan}”，消融已否定：图像/文本塔打分最大仅 11.61/14.39，离阈值 88.72 很远，去掉平移嵌入不变。正确表述是：平移在本模型范围内\textbf{不影响结果}，属防御措施；真正\textbf{需要}它的是对比损失——logits 上界 81.19 已逼近阈值。
 
 \subsection{局限}
 
 \begin{itemize}
-    \item \textbf{检索精度不可外推。}10 组样例是挑选出的成功案例，Top-1 10/10 只证明代码正确。要给出精度，必须在 20,000 条全库上计算 Recall@1/5/10，本次未做，报告不宣称任何准确率。
-    \item \textbf{批大小固定为 1。}图像塔虽然按 \texttt{[B,3,224,224]} 编写，但测试流程逐张前向，未利用批内并行；\texttt{contrastive\_loss} 也只在 10 对样本上验证过。
-    \item \textbf{不支持中文语义。}BPE 词表为英文，中文被拆成大量字节级碎片。实测“一辆自行车”最高分只有 0.6594，且返回结果错误。这是词表决定的，不是实现问题。
-    \item \textbf{EOT 定位的边界情形。}实现取“第一个 49407”。若用户文本本身含 \texttt{<end\_of\_text>} 字面量，会提前命中，池化位置落在句子中间，输出质量下降。本次未做防护，属已知缺陷。
-    \item \textbf{依赖左对齐与因果掩码的耦合。}若改成右对齐或不加因果掩码，同一份权重立即失效，因为 PAD 会进入 EOT 的视野。
-    \item \textbf{数值精度只到 float32。}全流程没有混合精度或 float64 累加，长序列累加的误差虽在 $10^{-7}$，但未做误差传播分析。
-    \item \textbf{对图像预处理库的版本敏感。}缩放依赖 Pillow 的双三次插值，而该算法在 Pillow 12 与 13 之间已有改动：实测 Pillow 12.0.0 下 \texttt{-{}-check} 有 91.1\% 元素超差、最大偏差 $5.9\times10^{-3}$（详见 \S\ref{sec:pillow}）。因此复现时\textbf{锁定 Pillow 版本与锁定 NumPy 版本同等重要}，仅记录“NumPy 2.5.5”不足以复现同一组数字。
-    \item \textbf{纯 NumPy 效率低。}\texttt{GELU} 用 Python 循环逐标量调用 \texttt{math.erf}，是明显的性能瓶颈；注意力用显式 $L\times L$ 矩阵，未做分块。
+    \item \textbf{精度不可外推：}10 组样例是挑选的成功案例，Top-1 10/10 只证明代码正确；20,000 条全库的 Recall@1/5/10 未做，报告不宣称任何准确率。
+    \item \textbf{批大小固定为 1：}测试流程逐张前向，未利用批内并行；\texttt{contrastive\_loss} 也只在 10 对样本上验证。
+    \item \textbf{不支持中文：}BPE 词表为英文，中文被拆成字节碎片，实测“一辆自行车”仅 0.6594 且返回错误，属词表限制而非实现问题。
+    \item \textbf{EOT 边界情形：}实现取“第一个 49407”，若输入含 \texttt{<end\_of\_text>} 字面量会提前命中，池化落在句子中间；且依赖“左对齐 + 因果掩码”，改成右对齐即失效。
+    \item \textbf{对预处理库版本敏感：}双三次插值在 Pillow 12 与 13 间已改动（\S\ref{sec:pillow}），锁定 Pillow 与锁定 NumPy 同等重要。
+    \item \textbf{效率与精度：}\texttt{GELU} 逐标量调用 \texttt{math.erf}，注意力用显式 $L\times L$ 矩阵；全流程仅 float32，未做误差传播分析。
 \end{itemize}
 
 \subsection{改进方向}
 
-按“收益/成本”排序：
-
 \begin{enumerate}
-    \item \textbf{把 \texttt{GELU} 向量化}：用 \texttt{np.vectorize} 或 \texttt{scipy.special.erf}（仅在允许 SciPy 的场合）替换逐标量 \texttt{math.erf}，预计可省去相当比例的运行时间，且数值等价。
-    \item \textbf{批量前向}：图像塔一次送入 10 张，把 12 层循环内的矩阵乘从 $50\times768$ 提升到 $500\times768$，更好利用 BLAS 多线程。
-    \item \textbf{缓存图库特征}：\texttt{-{}-check} 的 15.5 s 中有约 13.8 s 用于编码（图像 9.05 s、文本 4.79 s）。图库特征持久化为 \texttt{.npy} 后，查询时只需编码一条文本或一张图，可省去几乎全部重复计算。
-    \item \textbf{更完整的评测}：在 20,000 条全库上统计 Recall@K 与中位数排名，并区分“同主题”“同场景”等难例，才能给出有意义的精度结论。
-    \item \textbf{鲁棒性补丁}：EOT 定位改为“最后一个真实 token 之后的第一个 EOT”，或在预处理阶段转义用户输入中的特殊标记。
-    \item \textbf{锁定预处理产物而非只锁版本}：把 10 张图的预处理张量预先算好存成 \texttt{.npy}（连同 SHA-256），校验时比对张量哈希。这样即使 Pillow 升级，也能立刻判断“是环境变了还是代码错了”，比反复试版本更快。
+    \item 把 \texttt{GELU} 向量化（\texttt{np.vectorize} 或允许 SciPy 时用 \texttt{scipy.special.erf}），数值等价且可省去主要耗时。
+    \item 批量前向并把图库特征持久化为 \texttt{.npy}：\texttt{-{}-check} 的 15.5 s 中约 13.8 s 用于编码，缓存后查询只需编码一条输入。
+    \item 在 20,000 条全库上统计 Recall@K 与中位数排名，区分“同主题/同场景”难例，才能给出有意义的精度结论。
+    \item 预处理产物也锁版本：把 10 张图的预处理张量连同 SHA-256 存档，环境变化时能立刻判断“是环境变了还是代码错了”。
 \end{enumerate}
 
 \subsection{结论与体会}
 
-四点体会。
+\textbf{形状对、结果错}是这类手写实现的主要失败模式：变体 B、C 都不报错、都返回 512 维单位向量，top-1 却掉到 0.30 与 0.10，只有逐元素比对才能发现。今后复现论文，应先对齐中间张量，再谈端到端指标。
 
-第一，\textbf{形状对、结果错}是这类手写实现的主要失败模式。变体 B、C 都不报错、都能跑完、都返回 512 维单位向量，但一个 top-1 掉到 0.30，一个掉到 0.10。只有与参考逐元素比对才能发现。这提示以后做论文复现时，应该先对齐中间张量，再谈端到端指标。
+\textbf{指标正常不等于实现正确}：变体 D 偏差 2.02 而命中率仍 100\%，只看指标会得出相反结论。这也是本实验坚持与 FP32 参考比对的原因。
 
-第二，\textbf{指标正常不等于实现正确}。变体 D 偏差达 2.02，检索 top-1 却仍是 1.00。若只看命中率，会得出“实现没问题”的错误结论。
+\textbf{归因必须基于实测}：写作过程中纠正了三处想当然的判断（\texttt{transpose} 报错成因、softmax 平移的作用、误以为换环境失败是 NumPy 的问题），三次都是先写了解释、再被实验推翻。对 1.51 亿参数的模型凭直觉解释数值行为几乎一定会错，能把“我以为”改成“我测到”，是这次真正的收获。
 
-第三，\textbf{归因必须基于实测}。本报告在写作过程中纠正了三处想当然的判断（\texttt{transpose} 报错的成因、softmax 平移的作用、以及第一次误以为“换个环境就失败是 NumPy 的问题”），三处都是先写了看起来合理的解释，再被实验推翻。对一个 1.51 亿参数的模型而言，凭直觉解释数值行为几乎一定会错；能把“我以为”改成“我测到”，才是这次实验真正的收获。
-
-第四，\textbf{复现的难点常常不在数学，而在数据进入模型之前}。最终确定的失败原因既不是公式也不是 NumPy，而是 Pillow 两个版本之间一次插值实现的改动（\S\ref{sec:pillow}）。同样的 10 张图，像素只差 1--2 个灰阶，经过归一化和 12 层网络放大后就有 $4\times10^{-3}$ 的偏差。这意味着复现实验时必须把\textbf{预处理链路上的每一个库}都写进环境说明，而不是只写“NumPy 版本”和“Python 版本”。
+\textbf{复现的难点常在数据进入模型之前}：最终原因是 Pillow 一次插值实现的改动（\S\ref{sec:pillow}），像素只差 1--2 个灰阶，经归一化与 12 层网络放大后就有 $4\times10^{-3}$ 偏差。环境说明必须写到预处理链路上的每一个库。
 
 \newpage
 

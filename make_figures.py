@@ -11,7 +11,7 @@ from PIL import Image
 from clip import CLIP
 
 root = Path(__file__).resolve().parent
-figs = root / "Experiment_Report_Template_SZU_Python2026" / "figs"
+figs = root / "report" / "figs"
 figs.mkdir(parents=True, exist_ok=True)
 
 model = CLIP()
