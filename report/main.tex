@@ -29,8 +29,17 @@
 \usepackage{booktabs}    % 三线表
 \usepackage{array}       % 表格列格式
 \usepackage{caption}     % 图表标题
+\usepackage{titlesec}    % 压缩标题间距
+\usepackage{enumitem}    % 压缩列表间距
 
 \captionsetup{font=small, labelfont=bf}
+
+% 标题与列表间距压缩（版式不变，只收紧空白）
+\titleformat{\section}{\Large\bfseries}{\thesection}{1em}{}
+\titleformat{\subsection}{\large\bfseries}{\thesubsection}{1em}{}
+\titlespacing*{\section}{0pt}{8pt plus 2pt minus 2pt}{4pt}
+\titlespacing*{\subsection}{0pt}{7pt plus 1pt minus 1pt}{3pt}
+\setlist{topsep=2pt, itemsep=1pt, parsep=0pt}
 
 % ----------------------------
 % 页眉页脚设置
@@ -117,7 +126,7 @@
 
 \begin{table}[H]
 \centering
-\small
+\footnotesize
 \setlength{\tabcolsep}{5pt}
 \begin{tabular}{@{}llr@{}}
 \toprule
@@ -187,7 +196,7 @@ TODO-09 & \texttt{CLIP.contrastive\_loss} & 两个方向的交叉熵、平均、
 
 \begin{figure}[H]
     \centering
-    \includegraphics[width=0.86\linewidth]{figs/vit_overview.png}
+    \includegraphics[width=0.78\linewidth]{figs/vit_overview.png}
     \caption{ViT-B-32 双塔结构：图像切为 49 个 patch 并加入 CLS，文本经 BPE 编码后加入位置嵌入；两塔各经 12 层 Transformer，分别以 CLS 与 EOT 池化为 512 维单位向量，在内积空间完成双向检索。}
     \label{fig:vit-arch}
 \end{figure}
@@ -263,11 +272,9 @@ return output / np.sqrt((output * output).sum(-1, keepdims=True))
 scale = np.exp(self.weights['logit_scale'])
 logits = self.similarity(images, texts) * scale
 losses = []
-for direction in (logits, logits.T):
-    shifted = direction - direction.max(axis=1, keepdims=True)
-    totals = np.exp(shifted).sum(axis=1)
-    row = [math.log(float(totals[i])) - float(shifted[i, i])
-           for i in range(B)]
+for d in (logits, logits.T):
+    s = d - d.max(axis=1, keepdims=True)
+    row = [math.log(float(np.exp(s[i]).sum())) - float(s[i, i]) for i in range(B)]
     losses.append(sum(row) / len(row))
 return float((losses[0] + losses[1]) / 2.0)
 \end{verbatim}
@@ -282,7 +289,7 @@ return float((losses[0] + losses[1]) / 2.0)
 
 \begin{table}[H]
 \centering
-\small
+\footnotesize
 \setlength{\tabcolsep}{5pt}
 \begin{tabular}{@{}lll@{}}
 \toprule
@@ -315,14 +322,12 @@ python -m pip install numpy pillow==13.0.0
 
 \begin{verbatim}
 Python_Final_Project/
-|-- openclip.npz          585 MiB, 302 tensors, weights + BPE merges
+|-- openclip.npz          585 MiB, weights + BPE merges
 |-- data.csv              20,000 records
-|-- preprocess_image.py   provided, unchanged
-|-- preprocess_text.py    provided, unchanged
+|-- preprocess_image.py / preprocess_text.py / test.py   provided, unchanged
 |-- image_encoder.py      TODO-01 .. TODO-06 (mine)
 |-- text_encoder.py       TODO-07 (mine)
 |-- clip.py               TODO-08 .. TODO-09 (mine)
-|-- test.py               provided entry point, unchanged
 `-- demo_data/           cases.json, reference.npz, rebuild.py
 \end{verbatim}
 
@@ -362,7 +367,7 @@ Not equal to tolerance rtol=0.0005, atol=5e-05
 
 按“先分段、再定位”查三步：\textbf{① 排除 NumPy 与 BLAS}——同一份 \texttt{[1,3,224,224]} 输入张量在两个解释器（2.5.5+OpenBLAS 与 2.3.5+MKL）下输出最大差 $4.6\times10^{-8}$；\textbf{② 对比预处理}——同一张 $512\times268$ 原图缩放到 $427\times224$ 后，Pillow 13.0.0 与 12.0.0 的像素总和为 33,344,640 与 33,344,782，个别像素差 1--2 个灰阶；\textbf{③ 看传导}——该差异被 \texttt{(x/255-mean)/std} 放大（标准差约 0.26），过 12 层后嵌入差 $4.2\times10^{-3}$，正是报错的量级。
 
-结论：\textbf{不是实现的错，是 Pillow 版本决定的预处理差异}。把 Pillow 固定到 13.0.0（本报告做法）或按生成参考时的版本重建 \texttt{reference.npz} 均可修复。这也说明 \texttt{assert\_allclose} 失败时，“公式写错”只是众多可能之一，且这类问题不会以报错形式出现，只会安静地表现为数值不达标。
+结论：\textbf{不是实现的错，是 Pillow 版本决定的预处理差异}；把 Pillow 固定到 13.0.0（本报告做法）即可修复。可见 \texttt{assert\_allclose} 失败时，“公式写错”只是众多可能之一，而且这类问题不会报错，只会安静地表现为数值不达标。
 
 % ============================================================
 \section{Results}
@@ -382,7 +387,7 @@ Passed 10/10 curated examples; 10 candidates;
 this is not dataset accuracy.
 \end{verbatim}
 
-BPE 分词与参考 token 逐位相同；图像嵌入最大绝对误差 $4.31\times10^{-7}$、文本 $2.55\times10^{-7}$（容差 $5\times10^{-4}$），归一化后分量落在 $[-0.19,0.22]$。误差量级等于 float32 相对精度 $2^{-23}\approx1.2\times10^{-7}$ 乘以累加路径长度，说明实现与参考\textbf{只差浮点累加顺序}。耗时：加载 0.46 s，图像 0.905 s/张、文本 0.479 s/条，\texttt{-{}-check} 全流程 15.5 s（4 线程 BLAS）；视觉塔单图约为文本塔两倍，与宽度 768/512、MLP 3072/2048 的比例吻合。
+BPE 分词与参考 token 逐位相同；图像嵌入最大绝对误差 $4.31\times10^{-7}$、文本 $2.55\times10^{-7}$（容差 $5\times10^{-4}$），归一化后分量落在 $[-0.19,0.22]$。误差量级等于 float32 相对精度 $2^{-23}\approx1.2\times10^{-7}$ 乘以累加路径长度，说明实现与参考\textbf{只差浮点累加顺序}。耗时：加载 0.46 s，图像 0.905 s/张、文本 0.479 s/条，\texttt{-{}-check} 全流程 15.5 s；视觉塔约为文本塔两倍，与宽度 768/512 的比例吻合。
 
 \subsection{双向检索}
 
@@ -390,7 +395,7 @@ BPE 分词与参考 token 逐位相同；图像嵌入最大绝对误差 $4.31\ti
 
 \begin{figure}[H]
     \centering
-    \includegraphics[width=0.64\linewidth]{figs/fig_sim.png}
+    \includegraphics[width=0.55\linewidth]{figs/fig_sim.png}
     \caption{实测余弦相似度矩阵。黑框为配对样本（对角线），其值稳定高于同行/列其余候选；全矩阵最大非对角项 0.6789（第 10 行第 9 列），仍低于该行对角值 0.7751。}
     \label{fig:sim}
 \end{figure}
@@ -423,7 +428,7 @@ I2T-05 & 图$\to$文 & Preserving the Past for Museum Visitors & 0.7751 & 0.6789
 
 \begin{figure}[H]
     \centering
-    \includegraphics[width=\linewidth]{figs/fig_cases.png}
+    \includegraphics[width=0.88\linewidth]{figs/fig_cases.png}
     \caption{五个文本查询的 Top-1 返回结果（含余弦相似度）。图像均来自 \texttt{demo\_data} 的真实检索输出，未做筛选。}
     \label{fig:cases}
 \end{figure}
@@ -435,9 +440,6 @@ I2T-05 & 图$\to$文 & Preserving the Past for Museum Visitors & 0.7751 & 0.6789
 \subsection{命令行实测}
 
 \begin{verbatim}
-> python test.py --text "a museum exhibition of old paintings"
-D:\...\demo_data\images\n24_03abf0c4-....jpg
-
 > python test.py --image demo_data\images\n24_0001e992-....jpg
 caption: At Island Pops, soursop and rum raisin ice creams are
 served beneath a sorbet of sorrel, the flowers steeped with
@@ -472,7 +474,7 @@ D & 去掉最后的 L2 归一化 & $2.02\times10^{0}$ & 1.00 \\
 
 \begin{figure}[H]
     \centering
-    \includegraphics[width=0.80\linewidth]{figs/fig_ablation.png}
+    \includegraphics[width=0.70\linewidth]{figs/fig_ablation.png}
     \caption{四类单行错误对图像嵌入的影响（对数坐标）。蓝色为与参考同量级（$10^{-7}$），红色为已失真；条形右侧标注最大绝对偏差与对角 top-1 命中率。}
     \label{fig:ablation}
 \end{figure}
@@ -485,7 +487,7 @@ D & 去掉最后的 L2 归一化 & $2.02\times10^{0}$ & 1.00 \\
 
 \subsection{两处必须纠正的归因}
 
-\textbf{（1）\texttt{transpose} 报错。}对 4 维数组写成 \texttt{np.transpose(x, (0, 2))} 会报 \texttt{ValueError: axes don't match array}，成因是\textbf{轴的数量不匹配}（4 维给了 2 个轴），\textbf{不是“负轴不被接受”}：\texttt{np.transpose(x, (0, -1, 2, 1))} 完全合法。按“负轴”归因会把调试方向带偏，真正该查的是“传了几个轴、张量现在几维”。本实验的 \texttt{patchify} 一次传入 6 个轴且不用负轴，正是为了让轴序可逐个核对。
+\textbf{（1）\texttt{transpose} 报错。}对 4 维数组写成 \texttt{np.transpose(x, (0, 2))} 会报 \texttt{ValueError: axes don't match array}，成因是\textbf{轴的数量不匹配}（4 维给了 2 个轴），\textbf{不是“负轴不被接受”}：\texttt{np.transpose(x, (0, -1, 2, 1))} 完全合法。按“负轴”归因会把调试带偏，真正该查的是“传了几个轴、张量几维”；\texttt{patchify} 一次传 6 个轴且不用负轴，正是为了轴序可逐个核对。
 
 \textbf{（2）softmax 平移。}本报告最初写成“不减最大值会溢出成 \texttt{nan}”，消融已否定：图像/文本塔打分最大仅 11.61/14.39，离阈值 88.72 很远，去掉平移嵌入不变。正确表述是：平移在本模型范围内\textbf{不影响结果}，属防御措施；真正\textbf{需要}它的是对比损失——logits 上界 81.19 已逼近阈值。
 
